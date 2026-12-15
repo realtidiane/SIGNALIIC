@@ -37,7 +37,8 @@ def seed(db, password: str) -> None:
     hashed = security.hasher.hash(password)
     now = clock.now()
     for index, (name, sector, slug) in enumerate(ORGS):
-        org = Organization(name=name, sector=sector, contact_email=f"contact@{slug}.example")
+        org = Organization(name=name, sector=sector, contact_email=f"contact@{slug}.example",
+                           is_platform=index == 0)
         db.add(org)
         db.flush()
         users = {}

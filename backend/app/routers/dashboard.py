@@ -11,7 +11,7 @@ from .. import clock, deadlines
 from ..db import get_db
 from ..models import SEVERITIES, STATUSES, AuditLog, Incident, Notification, Organization, User
 from ..schemas import DashboardFilters
-from ..security import current_user
+from ..security import current_user, is_platform_admin
 
 router = APIRouter(prefix="/api", tags=["dashboard"])
 
@@ -21,7 +21,7 @@ def dashboard(f: Annotated[DashboardFilters, Query()], user: User = Depends(curr
               db: Session = Depends(get_db)):
     org_id = f.org_id or user.org_id
     foreign = org_id != user.org_id
-    if foreign and user.role != "admin":
+    if foreign and not is_platform_admin(user):
         raise HTTPException(403, "Vous ne pouvez consulter que votre organisation.")
     query = select(Incident).where(Incident.org_id == org_id)
     if f.since:
@@ -40,7 +40,7 @@ def dashboard(f: Annotated[DashboardFilters, Query()], user: User = Depends(curr
     by_status = Counter(i.status for i in incidents)
     months = Counter(i.created_at.strftime("%Y-%m") for i in incidents)
     organizations = []
-    if user.role == "admin":
+    if is_platform_admin(user):
         organizations = [{"id": str(o.id), "name": o.name}
                          for o in db.scalars(select(Organization).order_by(Organization.name))]
     result = {

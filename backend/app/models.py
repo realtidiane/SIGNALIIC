@@ -56,6 +56,8 @@ class Organization(Base):
     sector: Mapped[str] = mapped_column(String(120), default="")
     contact_email: Mapped[str] = mapped_column(String(254), default="")
     is_active: Mapped[bool] = mapped_column(default=True)
+    # Organisation qui exploite la plateforme : seule à pouvoir porter le rôle « admin », qui est global.
+    is_platform: Mapped[bool] = mapped_column(default=False)
     created_at: Mapped[datetime] = created()
 
 
@@ -261,6 +263,9 @@ class Notification(Base):
     created_at: Mapped[datetime] = created()
     read_at: Mapped[datetime | None]
     emailed_at: Mapped[datetime | None]
+    email_attempts: Mapped[int] = mapped_column(default=0)
+    email_next_at: Mapped[datetime | None]
+    email_failed_at: Mapped[datetime | None]
 
 
 class Setting(Base):

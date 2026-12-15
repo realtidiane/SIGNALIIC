@@ -104,9 +104,14 @@ def current_user(session: UserSession = Depends(verified_session)) -> User:
     return session.user
 
 
+def is_platform_admin(user: User) -> bool:
+    """Le rôle « admin » est global : il ne vaut que dans l'organisation qui exploite la plateforme."""
+    return user.role == "admin" and user.org.is_platform
+
+
 def require(*roles: str):
     def dependency(user: User = Depends(current_user)) -> User:
-        if user.role not in roles:
+        if user.role not in roles or (user.role == "admin" and not is_platform_admin(user)):
             raise HTTPException(403, "Action non autorisée pour votre rôle.")
         return user
     return dependency

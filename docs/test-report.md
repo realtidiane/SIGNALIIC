@@ -43,3 +43,21 @@ Poste : Windows 11, Docker Desktop. Tous les résultats ci-dessous ont été ex�
 - Hôte Linux ou macOS.
 - Test d'intrusion indépendant.
 - Conformité au cahier des charges DV01, non fourni : voir les hypothèses dans `plan.md`.
+
+## Revue et correctifs du 15/12/2026
+
+Sept constats de revue, chacun reproduit par un test qui échouait sur la version du 14/12, puis corrigé. Détail : N7 à N11 dans [threat-model-after.md](threat-model-after.md) ; tests dans `backend/tests/test_revue_constats.py`.
+
+| Vérification | Résultat |
+|---|---|
+| `pytest` (PostgreSQL 16 local, ClamAV remplacé par un simulateur du protocole INSTREAM) | **90 réussis, 0 échec** (78 existants, dont 1 adapté, + 12 nouveaux) |
+| `alembic check` après la migration `0003` | aucune différence |
+| Migration `0003` sur une base existante | organisation qui porte déjà un admin marquée `is_platform` ; retour arrière vers `0002` puis remontée sans erreur |
+| Premier cycle du worker sur les données de démonstration | 30 e-mails « SignalIIC : alerte » avant, 19 e-mails après, chacun avec la référence et l'étape dans l'objet |
+
+Test adapté : `test_failed_email_is_retried` attend désormais 1 minute avant la nouvelle tentative (nouvelles tentatives espacées).
+
+### À refaire sur le poste
+- `docker compose --profile test run --rm --build tests` (PostgreSQL 17 et vrai ClamAV).
+- `docker compose up -d --build --wait` : la migration `0003` s'applique au démarrage du service `migrate`.
+- Parcours navigateur `e2e/parcours.py` : l'interface n'a pas été modifiée, mais le rôle admin est désormais refusé hors de l'organisation plateforme.

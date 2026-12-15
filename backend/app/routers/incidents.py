@@ -10,7 +10,7 @@ from fastapi import APIRouter, Depends, File, HTTPException, Request, Response, 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from .. import audit, clock, deadlines, files, pdf
+from .. import audit, clock, config, deadlines, files, pdf
 from ..db import get_db
 from ..models import (Attachment, AuditLog, Incident, IncidentAction, IncidentContact, IncidentImpact, IncidentSystem,
                       IncidentValidation, User)
@@ -152,13 +152,54 @@ def own_editable(db: Session, user: User, incident_id: uuid.UUID) -> Incident:
     return incident
 
 
+SEVERITY_LABELS = {"low": "faible", "medium": "moyenne", "high": "élevée", "critical": "critique"}
+
+
+def iso(value) -> str | None:
+    return value.isoformat() if value else None
+
+
+def sensitive_changes(incident: Incident, before: dict) -> dict:
+    """Changements qui touchent l'obligation légale : gravité et date de détection."""
+    changes = {}
+    if incident.severity != before["severity"]:
+        changes["severity"] = {"from": before["severity"], "to": incident.severity}
+    if incident.detected_at != before["detected_at"]:
+        changes["detected_at"] = {"from": iso(before["detected_at"]), "to": iso(incident.detected_at)}
+    return changes
+
+
+def alert_rssi(db: Session, incident: Incident, before: dict, changes: dict) -> None:
+    """Prévient le RSSI : gravité abaissée ou détection déplacée sur une déclaration soumise au délai."""
+    serious = deadlines.settings(db)["serious_severities"]
+    lowered = "severity" in changes and before["severity"] in serious and incident.severity not in serious
+    moved = ("detected_at" in changes and config.DEADLINE_REFERENCE == "detected_at"
+             and incident.deadline_at is not None)
+    if not (lowered or moved):
+        return
+    parts = []
+    if lowered:
+        parts.append(f"gravité abaissée ({SEVERITY_LABELS[before['severity']]} → "
+                     f"{SEVERITY_LABELS[incident.severity]})")
+    if moved:
+        parts.append("date de détection modifiée")
+    message = (" et ".join(parts) + " par le déclarant. L'échéance légale est conservée "
+               f"(le {deadlines.dakar_time(incident.deadline_at)}, heure de Dakar) : à vérifier.")
+    deadlines.notify(db, incident, deadlines.recipients(db, incident.org_id, "rssi"),
+                     f"sensitive_change_{int(clock.now().timestamp())}", message)
+
+
 @router.patch("/{incident_id}")
 def update(incident_id: uuid.UUID, data: IncidentIn, request: Request, user: User = Depends(require("declarant")),
            db: Session = Depends(get_db)):
     incident = own_editable(db, user, incident_id)
+    before = {"severity": incident.severity, "detected_at": incident.detected_at}
     changed = apply(db, incident, data)
+    changes = sensitive_changes(incident, before)
+    # L'ancienne et la nouvelle valeur sont gardées dans le journal chaîné, pas seulement le nom du champ.
     audit.log(db, "incident_updated", user=user, target=incident.id, ip=client_ip(request),
-              detail={"fields": changed})
+              detail={"fields": changed, **({"changes": changes} if changes else {})})
+    alert_rssi(db, incident, before, changes)
     db.commit()
     db.refresh(incident)
     return detail(db, user, incident)

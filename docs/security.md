@@ -46,9 +46,9 @@ Voir [deployment.md](deployment.md). La sauvegarde contient des données chiffr�
 ## Risques résiduels et limites connues
 | Sujet | Limite |
 |---|---|
-| Administrateur applicatif | Il peut inviter dans n'importe quelle organisation un compte dont il contrôle l'adresse, et ainsi lire ses incidents. L'action est journalisée, pas empêchée. Une double validation serait nécessaire. |
+| Administrateur applicatif | Le rôle « admin », global, est réservé à l'organisation qui exploite la plateforme (`is_platform`). Il peut toutefois inviter dans n'importe quelle organisation un compte non administrateur dont il contrôle l'adresse, et ainsi lire ses incidents. L'action est journalisée, pas empêchée. Une double validation serait nécessaire. |
 | Administrateur système | Il a accès aux clés et aux volumes. |
-| Délai de 24 h | La date de détection est saisie par le déclarant et modifiable avant transmission au RSSI (modification journalisée). |
+| Délai de 24 h | La date de détection et la gravité restent modifiables par le déclarant, mais l'échéance fonctionne comme un cliquet : elle peut avancer, jamais reculer ni disparaître. L'ancienne et la nouvelle valeur sont journalisées et le RSSI est prévenu. Une erreur de saisie qui avance trop l'échéance ne se corrige pas dans l'application : seul un refus de la déclaration arrête le compte à rebours. |
 | Paramètres | Un administrateur peut changer les gravités soumises au délai (journalisé). |
 | Limitation de débit | Compteur en mémoire d'un seul processus. |
 | Mots de passe compromis | Liste locale courte, pas de base de fuites (ASVS 2.1.7 partiel). |

@@ -10,7 +10,7 @@ from .. import audit, deadlines, security
 from ..db import get_db
 from ..models import AuditLog, Incident, MfaCredential, Organization, Role, Setting, User
 from ..schemas import OrganizationIn, SettingsIn, UserCreateIn, UserUpdateIn
-from ..security import client_ip, require
+from ..security import client_ip, is_platform_admin, require
 from .auth import issue_token, security_notice
 
 router = APIRouter(prefix="/api", tags=["admin"])
@@ -30,7 +30,8 @@ def org_out(db: Session, org: Organization) -> dict:
     by_status = dict(db.execute(select(Incident.status, func.count()).where(Incident.org_id == org.id)
                                 .group_by(Incident.status)).all())
     return {"id": str(org.id), "name": org.name, "sector": org.sector, "contact_email": org.contact_email,
-            "is_active": org.is_active, "users": users, "incidents": sum(by_status.values()), "by_status": by_status}
+            "is_active": org.is_active, "is_platform": org.is_platform, "users": users,
+            "incidents": sum(by_status.values()), "by_status": by_status}
 
 
 @router.get("/organizations")
@@ -72,6 +73,15 @@ def user_out(db: Session, u: User) -> dict:
             "activated": u.password_hash is not None}
 
 
+PLATFORM_ONLY = "Le rôle administrateur est réservé à l'organisation qui exploite la plateforme."
+
+
+def check_admin_role(role: str, org: Organization) -> None:
+    """Un admin voit les comptes et le journal de toutes les organisations : jamais chez un client."""
+    if role == "admin" and not org.is_platform:
+        raise HTTPException(422, PLATFORM_ONLY)
+
+
 def role_by_name(db: Session, name: str) -> Role:
     return db.scalar(select(Role).where(Role.name == name))
 
@@ -87,6 +97,7 @@ def create_user(data: UserCreateIn, request: Request, tasks: BackgroundTasks, me
     org = db.get(Organization, data.org_id)
     if not org:
         raise HTTPException(422, "Organisation inconnue.")
+    check_admin_role(data.role, org)
     user = User(email=data.email.lower(), full_name=data.full_name, org=org, role_ref=role_by_name(db, data.role))
     db.add(user)
     flush_unique(db, "Cette adresse e-mail est déjà utilisée.")
@@ -113,6 +124,7 @@ def update_user(user_id: uuid.UUID, data: UserUpdateIn, request: Request, me: Us
         user.full_name = data.full_name
         audit.log(db, "user_updated", user=me, target=user.id, ip=client_ip(request))
     if data.role is not None and data.role != user.role:
+        check_admin_role(data.role, user.org)
         previous = user.role
         user.role_ref = role_by_name(db, data.role)
         security.revoke_sessions(db, user.id)
@@ -167,7 +179,7 @@ def put_settings(data: SettingsIn, request: Request, me: User = Depends(admin), 
 def audit_entries(before: int | None = None, user: User = Depends(require("admin", "rssi")),
                   db: Session = Depends(get_db)):
     query = select(AuditLog, User.email).outerjoin(User, AuditLog.user_id == User.id)
-    if user.role != "admin":
+    if not is_platform_admin(user):
         query = query.where(AuditLog.org_id == user.org_id)
     if before:
         query = query.where(AuditLog.id < before)

@@ -95,9 +95,9 @@ def db():
         yield session
 
 
-def make_org(name: str) -> Organization:
+def make_org(name: str, platform: bool = False) -> Organization:
     with SessionLocal() as db:
-        org = Organization(name=name)
+        org = Organization(name=name, is_platform=platform)
         db.add(org)
         db.commit()
         return org
@@ -152,8 +152,10 @@ ROLES = ("declarant", "rssi", "lecteur", "admin")
 
 
 class Tenant:
-    def __init__(self, name: str):
-        self.org = make_org(name)
+    # Les deux organisations de test portent un compte « admin » ; ce rôle n'est valide que dans une
+    # organisation plateforme (voir test_revue_constats.py pour le cas d'une organisation cliente).
+    def __init__(self, name: str, platform: bool = True):
+        self.org = make_org(name, platform)
         self.users = {role: make_user(self.org, role) for role in ROLES}
 
     def __getitem__(self, role: str) -> TestClient:

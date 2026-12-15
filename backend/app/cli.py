@@ -17,6 +17,7 @@ from .routers.auth import issue_token
 
 def create_admin(db, email: str, name: str, org_name: str) -> None:
     org = db.scalar(select(Organization).where(Organization.name == org_name)) or Organization(name=org_name)
+    org.is_platform = True  # le rôle admin est global : son organisation devient celle de la plateforme
     user = User(email=email.lower(), full_name=name, org=org,
                 role_ref=db.scalar(select(Role).where(Role.name == "admin")))
     db.add(user)

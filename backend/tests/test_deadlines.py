@@ -88,7 +88,22 @@ def test_failed_email_is_retried(a, db, time, monkeypatch):
     monkeypatch.setattr(deadlines.mail, "send", lambda *args: False)
     assert deadlines.send_pending_emails(db) == 0
     monkeypatch.setattr(deadlines.mail, "send", lambda *args: True)
+    assert deadlines.send_pending_emails(db) == 0  # nouvelle tentative espacée : pas avant 1 min
+    time.advance(minutes=1)
     assert deadlines.send_pending_emails(db) == 1
+
+
+def test_email_is_abandoned_after_max_attempts_but_stays_in_app(a, db, time, monkeypatch):
+    declare(a["declarant"])
+    time.advance(hours=5)
+    deadlines.run_checks(db)
+    monkeypatch.setattr(deadlines.mail, "send", lambda *args: False)
+    for _ in range(deadlines.EMAIL_MAX_ATTEMPTS):
+        deadlines.send_pending_emails(db)
+        time.advance(hours=1)
+    monkeypatch.setattr(deadlines.mail, "send", lambda *args: True)
+    assert deadlines.send_pending_emails(db) == 0
+    assert len(a["declarant"].get("/api/notifications").json()) == 1
 
 
 def test_admin_settings_change_serious_levels(a):

@@ -21,6 +21,6 @@
 | H2 | Un incident grave est de gravité `high` ou `critical`. | `SERIOUS_SEVERITIES` |
 | H3 | Le délai s'arrête à la **transmission au CERT national**, possible seulement après validation RSSI. | — |
 | H4 | La transmission est une action manuelle (dépôt du PDF) puis enregistrée dans l'application ; aucune API CERT n'est spécifiée. | — |
-| H5 | L'administrateur gère toutes les organisations mais ne lit que les incidents de la sienne ; pour les autres il n'obtient que des compteurs. | — |
+| H5 | L'administrateur gère toutes les organisations mais ne lit que les incidents de la sienne ; pour les autres il n'obtient que des compteurs. Ce rôle n'existe que dans l'organisation qui exploite la plateforme. | `organizations.is_platform` |
 | H6 | Redis n'est pas nécessaire : un worker unique interroge PostgreSQL. | — |
 | H7 | E-mails de démonstration capturés par Mailpit (aucun envoi réel). | `SMTP_HOST` |
