@@ -1,0 +1,21 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+body { @apply bg-gray-50 text-gray-800 antialiased dark:bg-neutral-950 dark:text-neutral-200; }
+
+.field {
+  @apply w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm outline-none transition
+    focus:border-green-700 focus:ring-2 focus:ring-green-700/30 disabled:opacity-60
+    dark:border-neutral-700 dark:bg-neutral-900;
+}
+.card { @apply rounded-xl border border-gray-200 bg-white p-5 shadow-sm dark:border-neutral-800 dark:bg-neutral-900; }
+.tbl { @apply w-full text-left text-sm; }
+.tbl th { @apply border-b border-gray-200 px-3 py-2 text-xs font-semibold uppercase tracking-wide text-gray-500 dark:border-neutral-800 dark:text-neutral-400; }
+.tbl td { @apply border-b border-gray-100 px-3 py-2.5 align-middle dark:border-neutral-800/60; }
+.tbl tbody tr { @apply transition-colors hover:bg-green-50/60 dark:hover:bg-green-950/30; }
+
+@keyframes rise { from { opacity: 0; transform: translateY(4px); } }
+.rise { animation: rise .2s ease-out; }
+@media (prefers-reduced-motion: reduce) { .rise { animation: none; } }
+
+dialog::backdrop { background: rgb(0 0 0 / .5); }

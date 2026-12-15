@@ -1,0 +1,12 @@
+fastapi
+uvicorn[standard]
+sqlalchemy
+psycopg[binary]
+alembic
+pydantic[email]
+argon2-cffi
+pyotp
+webauthn
+cryptography
+python-multipart
+reportlab

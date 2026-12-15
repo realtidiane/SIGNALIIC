@@ -1,0 +1,169 @@
+name: signaliic
+
+x-app-env: &app-env
+  DATABASE_URL: postgresql+psycopg://signaliic_app:${APP_DB_PASSWORD:?}@db:5432/signaliic
+  DATA_KEY: ${DATA_KEY:?}
+  AUDIT_KEY: ${AUDIT_KEY:?}
+  SIGNING_KEY: ${SIGNING_KEY:?}
+  APP_URL: ${APP_URL:-https://localhost:8443}
+  DEADLINE_REFERENCE: ${DEADLINE_REFERENCE:-detected_at}
+  SMTP_HOST: ${SMTP_HOST:-mailpit}
+  SMTP_PORT: ${SMTP_PORT:-1025}
+  CLAMAV_HOST: clamav
+  STORAGE_DIR: /data/attachments
+
+x-hardened: &hardened
+  restart: unless-stopped
+  security_opt: ["no-new-privileges:true"]
+  cap_drop: [ALL]
+  logging: { driver: json-file, options: { max-size: 10m, max-file: "3" } }
+
+services:
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: signaliic_owner
+      POSTGRES_PASSWORD: ${DB_OWNER_PASSWORD:?}
+      POSTGRES_DB: signaliic
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD:?}
+    command: ["postgres", "-c", "shared_buffers=64MB", "-c", "max_connections=30"]
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./scripts/db-init.sh:/docker-entrypoint-initdb.d/10-app-role.sh:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U signaliic_owner -d signaliic"]
+      interval: 5s
+      retries: 20
+    networks: [data]
+    mem_limit: 256m
+
+  migrate:
+    build: { context: ./backend, target: runtime }
+    image: signaliic-backend
+    environment:
+      <<: *app-env
+      MIGRATION_DATABASE_URL: postgresql+psycopg://signaliic_owner:${DB_OWNER_PASSWORD:?}@db:5432/signaliic
+      SEED_DEMO: ${SEED_DEMO:-false}
+      DEMO_PASSWORD: ${DEMO_PASSWORD:-}
+    command: ["sh", "-c", "alembic upgrade head && python -m app.seed"]
+    depends_on: { db: { condition: service_healthy } }
+    networks: [data]
+    restart: "no"
+
+  backend:
+    <<: *hardened
+    image: signaliic-backend
+    environment: *app-env
+    volumes: ["attachments:/data/attachments"]
+    depends_on: { migrate: { condition: service_completed_successfully } }
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health', timeout=3)"]
+      interval: 10s
+      start_period: 15s
+    networks: [front, data]
+    read_only: true
+    tmpfs: ["/tmp"]
+    mem_limit: 384m
+
+  worker:
+    <<: *hardened
+    image: signaliic-backend
+    command: ["python", "-m", "app.worker"]
+    environment: *app-env
+    depends_on: { migrate: { condition: service_completed_successfully } }
+    healthcheck:
+      test: ["CMD", "python", "-c", "import os,sys,time; sys.exit(time.time()-os.path.getmtime('/tmp/worker.alive')>120)"]
+      interval: 30s
+      start_period: 20s
+    networks: [front, data]
+    read_only: true
+    tmpfs: ["/tmp"]
+    mem_limit: 192m
+
+  web:
+    <<: *hardened
+    build: ./frontend
+    image: signaliic-web
+    ports:
+      - "127.0.0.1:${HTTPS_PORT:-8443}:8443"
+      - "127.0.0.1:${HTTP_PORT:-8088}:8080"
+    volumes: ["certs:/etc/nginx/certs"]
+    depends_on: { backend: { condition: service_healthy } }
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q --no-check-certificate -O /dev/null https://127.0.0.1:8443/api/health"]
+      interval: 15s
+    networks: [front]
+    mem_limit: 64m
+
+  clamav:
+    image: clamav/clamav:stable_base
+    restart: unless-stopped
+    environment:
+      CLAMD_CONF_ConcurrentDatabaseReload: "no"   # évite de doubler la mémoire au rechargement
+    volumes: ["clamdb:/var/lib/clamav"]
+    networks: [front]
+    mem_limit: 2g
+
+  mailpit:
+    <<: *hardened
+    image: axllent/mailpit:latest
+    ports: ["127.0.0.1:${MAILPIT_PORT:-8025}:8025"]   # boîte de démonstration, locale uniquement
+    networks: [front]
+    mem_limit: 64m
+
+  # --- outils : docker compose run --rm backup | restore <horodatage> ---
+  backup:
+    image: postgres:17-alpine
+    profiles: [tools]
+    environment: &tool-env
+      PGHOST: db
+      PGUSER: signaliic_owner
+      PGPASSWORD: ${DB_OWNER_PASSWORD:?}
+      PGDATABASE: signaliic
+    entrypoint: ["sh", "/scripts/backup.sh"]
+    volumes: ["./scripts:/scripts:ro", "./backups:/backups", "attachments:/data/attachments:ro"]
+    depends_on: { db: { condition: service_healthy } }
+    networks: [data]
+
+  restore:
+    image: postgres:17-alpine
+    profiles: [tools]
+    environment: *tool-env
+    entrypoint: ["sh", "/scripts/restore.sh"]
+    volumes: ["./scripts:/scripts:ro", "./backups:/backups:ro", "attachments:/data/attachments"]
+    depends_on: { db: { condition: service_healthy } }
+    networks: [data]
+
+  # --- tests : docker compose --profile test run --rm --build tests ---
+  testdb:
+    image: postgres:17-alpine
+    profiles: [test]
+    environment: { POSTGRES_PASSWORD: test, POSTGRES_DB: signaliic_test }
+    tmpfs: ["/var/lib/postgresql/data"]
+    healthcheck: { test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U postgres"], interval: 2s, retries: 30 }
+    networks: [testing]
+
+  tests:
+    build: { context: ./backend, target: test }
+    image: signaliic-tests
+    profiles: [test]
+    environment:
+      TEST_OWNER_URL: postgresql+psycopg://postgres:test@testdb:5432/signaliic_test
+      TEST_CLAMAV_HOST: clamav
+      TEST_CLAMAV_PORT: "3310"
+    depends_on:
+      testdb: { condition: service_healthy }
+      clamav: { condition: service_healthy }
+    networks: [testing, front]
+
+networks:
+  front: {}
+  data: { internal: true }     # la base n'est joignable ni de l'hôte ni d'Internet
+  testing: { internal: true }
+
+volumes:
+  pgdata: {}
+  attachments: {}
+  clamdb: {}
+  certs: {}

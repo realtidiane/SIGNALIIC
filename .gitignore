@@ -1,0 +1,11 @@
+.env
+backups/
+e2e/captures/
+**/__pycache__/
+.pytest_cache/
+.venv/
+node_modules/
+dist/
+.remember/
+.impeccable/
+sauvegarde_*.zip
