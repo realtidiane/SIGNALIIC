@@ -60,7 +60,6 @@ Plusieurs organisations partagent la même instance : chacune ne voit que ses pr
 
 ```mermaid
 stateDiagram-v2
-    direction LR
     [*] --> Brouillon : le déclarant crée
     Brouillon --> AValider : soumission
     AValider --> Corrections : le RSSI demande des corrections
